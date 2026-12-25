@@ -1,1 +1,5 @@
 ./THUCNGHIEM
+__pycache__/
+work_dir/
+data/
+*.npz

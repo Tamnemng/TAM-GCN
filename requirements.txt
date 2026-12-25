@@ -1,12 +1,15 @@
 pyyaml
-argparse
 numpy
 h5py
 opencv-python
 imageio
 scikit-video
+scipy
+matplotlib
+tqdm
+pillow
+requests
 torch
 torchvision
-opencv-python
 ultralytics
 rarfile

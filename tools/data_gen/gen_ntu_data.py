@@ -5,15 +5,16 @@ import numpy as np
 import pickle
 import logging
 from tqdm import tqdm
-from google.colab import drive
 
 # ==========================================
 # 1. CẤU HÌNH & GIẢI NÉN (QUAN TRỌNG)
 # ==========================================
 
 # Mount Google Drive
-if not os.path.exists('/content/drive'):
-    drive.mount('/content/drive')
+def mount_drive():
+    from google.colab import drive
+    if not os.path.exists('/content/drive'):
+        drive.mount('/content/drive')
 
 # --- ĐƯỜNG DẪN FILE ZIP TRÊN DRIVE CỦA BẠN ---
 ZIP_FILE_PATH = '/content/drive/MyDrive/Data/nturgbd_skeletons_s001_to_s017.zip'
@@ -42,28 +43,6 @@ def unzip_dataset(zip_path, extract_to):
             zip_ref.extract(member, extract_to)
 
     print("✅ Giải nén hoàn tất!")
-
-# Thực hiện giải nén
-unzip_dataset(ZIP_FILE_PATH, LOCAL_EXTRACT_PATH)
-
-# --- TỰ ĐỘNG TÌM FOLDER CHỨA FILE .SKELETON ---
-# Đôi khi file zip có folder lồng nhau, ta cần tìm đúng folder chứa file
-INPUT_SKELETON_PATH = LOCAL_EXTRACT_PATH
-# Kiểm tra xem có folder con không
-sub_dirs = [x[0] for x in os.walk(LOCAL_EXTRACT_PATH)]
-for d in sub_dirs:
-    if len(glob.glob(os.path.join(d, '*.skeleton'))) > 0:
-        INPUT_SKELETON_PATH = d
-        break
-
-print(f"🎯 Thư mục chứa skeleton để xử lý: {INPUT_SKELETON_PATH}")
-
-# Tạo thư mục output trên Drive nếu chưa có
-if not os.path.exists(OUTPUT_PATH):
-    os.makedirs(OUTPUT_PATH)
-    os.makedirs(os.path.join(OUTPUT_PATH, 'raw_data'))
-    os.makedirs(os.path.join(OUTPUT_PATH, 'denoised_data'))
-    os.makedirs(os.path.join(OUTPUT_PATH, 'statistics'))
 
 # ==========================================
 # 2. CÁC HÀM XỬ LÝ (GIỮ NGUYÊN LOGIC CỦA BẠN)
@@ -108,7 +87,9 @@ def get_raw_bodies_data(skes_path, ske_name, frames_drop_skes, frames_drop_logge
 
     with open(ske_file, 'r') as fr:
         str_data = fr.readlines()
+    return parse_skeleton(ske_name, str_data, frames_drop_skes, frames_drop_logger)
 
+def parse_skeleton(ske_name, str_data, frames_drop_skes, frames_drop_logger):
     num_frames = int(str_data[0].strip('\r\n'))
     frames_drop = []
     bodies_data = dict()
@@ -401,13 +382,37 @@ def run_seq_transformation(root_path):
 # ==========================================
 # 3. CHẠY TOÀN BỘ QUY TRÌNH
 # ==========================================
-try:
-    generate_statistics(INPUT_SKELETON_PATH, OUTPUT_PATH)
-    run_get_raw_skes_data(INPUT_SKELETON_PATH, OUTPUT_PATH)
-    run_get_raw_denoised_data(OUTPUT_PATH)
-    run_seq_transformation(OUTPUT_PATH)
-    print("\n🎉 HOÀN THÀNH TẤT CẢ! Kiểm tra folder NTU_SKELETONS_60_V3 trên Drive.")
-except Exception as e:
-    print(f"\n❌ LỖI: {e}")
-    import traceback
-    traceback.print_exc()
+if __name__ == '__main__':
+    mount_drive()
+    # Thực hiện giải nén
+    unzip_dataset(ZIP_FILE_PATH, LOCAL_EXTRACT_PATH)
+
+    # --- TỰ ĐỘNG TÌM FOLDER CHỨA FILE .SKELETON ---
+    # Đôi khi file zip có folder lồng nhau, ta cần tìm đúng folder chứa file
+    INPUT_SKELETON_PATH = LOCAL_EXTRACT_PATH
+    # Kiểm tra xem có folder con không
+    sub_dirs = [x[0] for x in os.walk(LOCAL_EXTRACT_PATH)]
+    for d in sub_dirs:
+        if len(glob.glob(os.path.join(d, '*.skeleton'))) > 0:
+            INPUT_SKELETON_PATH = d
+            break
+
+    print(f"🎯 Thư mục chứa skeleton để xử lý: {INPUT_SKELETON_PATH}")
+
+    # Tạo thư mục output trên Drive nếu chưa có
+    if not os.path.exists(OUTPUT_PATH):
+        os.makedirs(OUTPUT_PATH)
+        os.makedirs(os.path.join(OUTPUT_PATH, 'raw_data'))
+        os.makedirs(os.path.join(OUTPUT_PATH, 'denoised_data'))
+        os.makedirs(os.path.join(OUTPUT_PATH, 'statistics'))
+
+    try:
+        generate_statistics(INPUT_SKELETON_PATH, OUTPUT_PATH)
+        run_get_raw_skes_data(INPUT_SKELETON_PATH, OUTPUT_PATH)
+        run_get_raw_denoised_data(OUTPUT_PATH)
+        run_seq_transformation(OUTPUT_PATH)
+        print("\n🎉 HOÀN THÀNH TẤT CẢ! Kiểm tra folder NTU_SKELETONS_60_V3 trên Drive.")
+    except Exception as e:
+        print(f"\n❌ LỖI: {e}")
+        import traceback
+        traceback.print_exc()

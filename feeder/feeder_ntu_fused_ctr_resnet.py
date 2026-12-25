@@ -111,6 +111,9 @@ class Feeder(Dataset):
             labels_onehot = data['y_test']
 
         self.labels = labels_onehot.argmax(axis=1)  # (N,) — class index 0-59
+        # Tên mẫu (SxxxCxxxPxxxRxxxAxxx) do build_ntu_skeleton.py ghi ra
+        key = 'name_train' if self.is_train else 'name_test'
+        self.names = data[key] if key in data.files else None
         print(f"NTU-60 {self.split} | {'train' if self.is_train else 'val'}: "
               f"{len(self.labels)} skeleton samples loaded from npz")
 
@@ -127,6 +130,28 @@ class Feeder(Dataset):
 
         if len(all_pngs) == 0:
             raise ValueError(f"No .png files found in {self.rgb_path}")
+
+        # Ghép chính xác theo tên mẫu
+        if getattr(self, 'names', None) is not None:
+            by_name = {os.path.splitext(os.path.basename(f))[0]: f for f in all_pngs}
+            keep = np.array([i for i, n in enumerate(self.names) if n in by_name], dtype=int)
+            if len(keep) == 0:
+                raise ValueError("No image name matches the sample names in the npz")
+            if len(keep) < len(self.names):
+                print(f"  WARNING: dropping {len(self.names) - len(keep)} skeleton samples without image")
+                self.skeleton_data = self.skeleton_data[keep]
+                self.labels = self.labels[keep]
+                self.names = self.names[keep]
+            if self.debug:
+                self.skeleton_data = self.skeleton_data[:100]
+                self.labels = self.labels[:100]
+                self.names = self.names[:100]
+            self.image_paths = [by_name[n] for n in self.names]
+            print(f"  Image matching: {len(self.image_paths)} samples matched by name")
+            return
+
+        print("  WARNING: npz has no sample names; matching by label order can silently pair "
+              "a skeleton with another person's image. Rebuild it with tools/data_gen/build_ntu_skeleton.py")
 
         # Split images using same logic as npz generation
         my_images = []

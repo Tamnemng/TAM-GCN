@@ -62,7 +62,9 @@ class REC_Processor(Processor):
         loss_value = []
 
         # Tqdm để hiện thanh tiến trình
-        for data, label, _ in tqdm(loader, desc=f'Epoch {self.epoch+1}'):
+        # Feeder trả (data, label, index) hoặc (data, rgb, label, index): nhãn luôn áp chót
+        for batch in tqdm(loader, desc=f'Epoch {self.epoch+1}'):
+            data, label = batch[0], batch[-2]
             # SỬA LỖI: Dùng self.dev thay vì self.output_device
             data = data.float().to(self.dev)
             label = label.long().to(self.dev)
@@ -86,7 +88,8 @@ class REC_Processor(Processor):
         label_frag = []
 
         with torch.no_grad():
-            for data, label, _ in tqdm(loader, desc='Evaluation'):
+            for batch in tqdm(loader, desc='Evaluation'):
+                data, label = batch[0], batch[-2]
                 # SỬA LỖI: Dùng self.dev thay vì self.output_device
                 data = data.float().to(self.dev)
                 label = label.long().to(self.dev)

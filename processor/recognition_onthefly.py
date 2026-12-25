@@ -27,8 +27,6 @@ class REC_Processor_OnTheFly(REC_Processor):
                             help='Label smoothing factor for CrossEntropyLoss')
         parser.add_argument('--exp_type', type=str, default=None,
                             help='Experiment type for cross-attention ablation (normal, noise, ones, zeros, no_spatial)')
-        parser.add_argument('--rgb_path', type=str, default=None,
-                            help='Override the rgb_path defined in config for both train and test feeder args')
         parser.add_argument('--npz_path', type=str, default=None,
                             help='Override the npz_path defined in config for both train and test feeder args')
         return parser
