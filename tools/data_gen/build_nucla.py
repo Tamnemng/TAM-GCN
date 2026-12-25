@@ -1,10 +1,13 @@
 """Dựng bộ NW-UCLA đã xử lý, chạy được ngay:
-  <out>/skeleton/<sample>/<sample>.json   (data_path)
-  <out>/ucla_fivefs/<sample>.png          (rgb_path, ST-ROI 480x480)
-  <out>/frames5/<sample>_<i>.jpg          (5 frame gốc, để cắt lại khi cần)
+  <out>/skeleton/<sample>/<sample>.json    (data_path)
+  <out>/ucla_fivefs_openpose/<sample>.png  (rgb_path, ST-ROI 480x480, cắt theo OpenPose)
+  <out>/ucla_fivefs/<sample>.png           (rgb_path khi dùng --pose yolo)
+  <out>/frames5/<sample>_<i>.jpg           (5 frame gốc, để cắt lại không cần tải lại)
 
-Ảnh gốc (16.8 GB) được đọc theo luồng, không lưu xuống đĩa.
-Usage: python tools/data_gen/build_nucla.py --skeleton_zip all_sqe.zip --out ../data/nucla
+Ảnh gốc (16.8 GB) được đọc theo luồng, không lưu xuống đĩa. Nếu frames5 đã đủ thì chỉ cắt lại.
+Usage:
+  python tools/data_gen/build_nucla.py --skeleton_zip all_sqe.zip --openpose_zip openpose_nucla.zip --out ../data/nucla
+  python tools/data_gen/build_nucla.py --skeleton_zip all_sqe.zip --pose yolo --out ../data/nucla
 """
 import argparse, io, json, os, pickle, re, sys, tarfile, time, zipfile
 from collections import deque
@@ -16,6 +19,11 @@ from PIL import Image
 BASE = 'https://users.eecs.northwestern.edu/~jwa368/data/multiview_action.tgz.part-a'
 # Thứ tự 20 khớp Kinect v1 (KHÔNG phải COCO): đầu, cổ tay trái/phải, cổ chân trái/phải
 JOINTS = [3, 6, 10, 14, 18]
+# Cùng thứ tự bộ phận trong OpenPose COCO-18
+OP_JOINTS = [0, 7, 4, 13, 10]
+OP_ACTION = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 8, 8: 9, 9: 11, 10: 12}
+OP_SHIFT = 1        # frame OpenPose i ứng với ảnh RGB thứ i + 1
+OP_MAX_GAP = 5      # khớp bị mất thì lấy từ frame gần nhất, cách tối đa 5 frame
 P, L, CHUNK = 96, 5, 8 << 20
 
 
@@ -63,41 +71,74 @@ def crop(img, x, y):
     return img.crop((x, y, x + P, y + P))          # PIL tự đệm đen ngoài biên
 
 
-def build(name, frames, pose, out, log):
-    frames.sort(key=lambda f: f[0])
-    n, valid = len(frames), np.where(pose.any((1, 2)))[0]
-    if n != len(pose):
-        log['frame_count_mismatch'][name] = [n, len(pose)]
+def load_yolo(path):
+    """{mẫu: (số frame, 5 khớp x,y)}; NaN là không phát hiện được."""
+    out = {}
+    for name, p in pickle.load(open(path, 'rb')).items():
+        p = p[:, JOINTS].astype(float)
+        p[(p <= 1).all(-1)] = np.nan
+        out[name] = p
+    return out
+
+
+def load_openpose(path, yolo, log):
+    out = {k: np.full_like(v, np.nan) for k, v in yolo.items()}
+    seen = set()
+    with zipfile.ZipFile(path) as z:
+        for m in z.namelist():
+            g = re.search(r'S(\d+)A(\d+)E(\d+)V(\d+)_(\d+)_keypoints\.json$', m)
+            if not g:
+                continue
+            s, a, e, v, i = map(int, g.groups())
+            name, i = f'a{OP_ACTION[a]:02d}_s{s:02d}_e{e - 1:02d}_v{v:02d}', i + OP_SHIFT
+            people = json.loads(z.read(m))['people']
+            if name not in out or i >= len(out[name]) or not people:
+                continue
+            k = np.array([p['pose_keypoints_2d'] for p in people], float).reshape(len(people), 18, 3)
+            k[k[..., 2] <= 0] = np.nan
+            # Nhiều người: lấy người cao nhất trong ảnh (gần camera nhất)
+            y = np.nan_to_num(k[..., 1], nan=-1)
+            tall = [np.ptp(q[q >= 0]) if (q >= 0).any() else 0 for q in y]
+            out[name][i] = k[int(np.argmax(tall))][OP_JOINTS, :2]
+            seen.add(name)
+    log['no_openpose_used_yolo'] = sorted(set(yolo) - seen)
+    for name in log['no_openpose_used_yolo']:
+        out[name] = yolo[name]
+    return out
+
+
+def build(name, images, n, pose, img_dir, max_gap, log):
+    """images: 5 ảnh tại các frame floor(i*n/5) (công thức 19 trong khóa luận)."""
     canvas = Image.new('RGB', (P * L, P * L))
-    for i in range(L):
-        j = min(int(i * n / L), n - 1)
-        img = Image.open(io.BytesIO(frames[j][1])).convert('RGB')
-        with open(f'{out}/frames5/{name}_{i}.jpg', 'wb') as f:
-            f.write(frames[j][1])
-        k = j if n == len(pose) else round(j * (len(pose) - 1) / max(1, n - 1))
-        if len(valid) == 0:
-            log['no_pose'].append(name)
-            break
-        if not pose[k].any():                       # YOLO trượt -> lấy frame gần nhất
-            k = valid[np.abs(valid - k).argmin()]
-            log['nearest_pose_used'].append(f'{name}:{i}')
-        for p, q in enumerate(JOINTS):
-            x, y = pose[k][q]
-            if x > 1 or y > 1:
-                canvas.paste(crop(img, x, y), (i * P, p * P))
-    canvas.save(f'{out}/ucla_fivefs/{name}.png')
+    for i, img in enumerate(images):
+        j = int(i * n / L)
+        for p in range(L):
+            ok = np.where(~np.isnan(pose[:, p, 0]))[0]
+            k = ok[np.abs(ok - j).argmin()] if len(ok) else None
+            if k is None or abs(k - j) > max_gap:
+                log['black_cells'].append(f'{name}:{i}:{p}')
+                continue
+            if k != j:
+                log['nearest_pose_used'].append(f'{name}:{i}:{p}')
+            canvas.paste(crop(img, *pose[k, p]), (i * P, p * P))
+    canvas.save(f'{img_dir}/{name}.png')
 
 
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser()
     ap.add_argument('--skeleton_zip', required=True)
-    ap.add_argument('--pose', default='result/nucla/nwucla_yolo_2d_skeletons.pkl')
+    ap.add_argument('--pose', choices=['openpose', 'yolo'], default='openpose', help='nguồn tọa độ 2D để cắt ảnh')
+    ap.add_argument('--openpose_zip', help='openpose_nucla.zip của MMNet')
+    ap.add_argument('--yolo_pkl', default='result/nucla/nwucla_yolo_2d_skeletons.pkl')
     ap.add_argument('--out', required=True)
     ap.add_argument('--workers', type=int, default=8)
     a = ap.parse_args()
-    for d in ('skeleton', 'ucla_fivefs', 'frames5'):
-        os.makedirs(f'{a.out}/{d}', exist_ok=True)
+    if a.pose == 'openpose' and not a.openpose_zip:
+        ap.error('--pose openpose cần --openpose_zip')
+    img_dir = f'{a.out}/ucla_fivefs' + ('_openpose' if a.pose == 'openpose' else '')
+    for d in (f'{a.out}/skeleton', f'{a.out}/frames5', img_dir):
+        os.makedirs(d, exist_ok=True)
     with zipfile.ZipFile(a.skeleton_zip) as z:
         for m in z.namelist():
             s = os.path.basename(m)[:-5]
@@ -105,19 +146,48 @@ def main():
                 os.makedirs(f'{a.out}/skeleton/{s}', exist_ok=True)
                 with open(f'{a.out}/skeleton/{s}/{s}.json', 'wb') as f:
                     f.write(z.read(m))
-    pose = pickle.load(open(a.pose, 'rb'))
-    log = {'frame_count_mismatch': {}, 'nearest_pose_used': [], 'no_pose': []}
-    done, cur, frames, t0 = set(), None, [], time.time()
-    src = Stream(a.workers)
+    log = {'black_cells': [], 'nearest_pose_used': [], 'no_openpose_used_yolo': []}
+    yolo = load_yolo(a.yolo_pkl)
+    pose = yolo if a.pose == 'yolo' else load_openpose(a.openpose_zip, yolo, log)
+    gap = OP_MAX_GAP if a.pose == 'openpose' else 10 ** 6
+    raw = lambda s, i: f'{a.out}/frames5/{s}_{i}.jpg'
+    done = set()
+
+    def cut(s):
+        images = [Image.open(raw(s, i)).convert('RGB') for i in range(L)]
+        build(s, images, len(pose[s]), pose[s], img_dir, gap, log)
+        done.add(s)
+
+    if all(os.path.isfile(raw(s, i)) for s in pose for i in range(L)):
+        print('frames5 đã đủ, chỉ cắt lại ảnh', flush=True)
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(cut, pose))
+    else:
+        download(a.workers, pose, raw, cut, done)
+    log['missing'] = sorted(set(pose) - done)
+    with open(f'{a.out}/build_log_{a.pose}.json', 'w') as f:
+        json.dump(log, f, indent=1)
+    print('XONG', len(done), 'thiếu', len(log['missing']), '| ô mượn pose', len(log['nearest_pose_used']),
+          '| ô đen', len(log['black_cells']), '| mẫu thiếu OpenPose', len(log['no_openpose_used_yolo']))
+
+
+def download(workers, pose, raw, cut, done):
+    cur, frames, t0, src = None, [], time.time(), Stream(workers)
 
     def flush():
-        if cur in pose and frames:
-            if cur in done:
-                raise RuntimeError(f'{cur} bị ngắt quãng trong tar')
-            build(cur, frames, pose[cur], a.out, log)
-            done.add(cur)
-            if len(done) % 20 == 0:
-                print(f'{len(done)}/{len(pose)} mẫu | tải {src.done}/{src.total} | {(time.time()-t0)/60:.1f} phút', flush=True)
+        if cur not in pose or not frames:
+            return
+        if cur in done:
+            raise RuntimeError(f'{cur} bị ngắt quãng trong tar')
+        if len(frames) != len(pose[cur]):
+            raise RuntimeError(f'{cur}: {len(frames)} ảnh nhưng {len(pose[cur])} pose')
+        frames.sort(key=lambda f: f[0])
+        for i in range(L):
+            with open(raw(cur, i), 'wb') as f:
+                f.write(frames[int(i * len(frames) / L)][1])
+        cut(cur)
+        if len(done) % 20 == 0:
+            print(f'{len(done)}/{len(pose)} mẫu | tải {src.done}/{src.total} | {(time.time()-t0)/60:.1f} phút', flush=True)
 
     with tarfile.open(fileobj=io.BufferedReader(src, 1 << 20), mode='r|gz') as t:
         for m in t:
@@ -132,10 +202,6 @@ def main():
             if g and s in pose:
                 frames.append((int(g[1]), t.extractfile(m).read()))
         flush()
-    log['missing'] = sorted(set(pose) - done)
-    json.dump(log, open(f'{a.out}/build_log.json', 'w'), indent=1)
-    print('XONG', len(done), 'thiếu', len(log['missing']), 'lệch số frame', len(log['frame_count_mismatch']),
-          'mượn pose', len(log['nearest_pose_used']), 'không pose', len(log['no_pose']))
 
 
 if __name__ == '__main__':

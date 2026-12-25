@@ -5,7 +5,7 @@
 alpha được cố định trước (NW-UCLA 1.0, NTU 0.7 như trong khóa luận). --sweep chỉ để tham khảo:
 alpha tốt nhất được chọn trên chính tập test nên không dùng làm kết quả báo cáo.
 
-    python ensemble/ensemble_v18.py --dataset nucla  --weights <best_model.pt> --data_path ../data/nucla/skeleton --rgb_path ../data/nucla/ucla_fivefs/
+    python ensemble/ensemble_v18.py --dataset nucla  --weights <best_model.pt> --data_path ../data/nucla/skeleton --rgb_path ../data/nucla/ucla_fivefs_openpose/
     python ensemble/ensemble_v18.py --dataset ntu_cs --weights <best_model.pt> --npz_path ../data/ntu/NTU60_CS_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
     python ensemble/ensemble_v18.py --dataset ntu_cv --weights <best_model.pt> --npz_path ../data/ntu/NTU60_CV_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
 """
@@ -25,8 +25,8 @@ from torchlight import import_class
 
 PRESETS = {  # dataset: (config, alpha)
     'nucla': ('config/nucla/resnet_ontheflyv18.yaml', 1.0),
-    'ntu_cs': ('config/ntu/resnet_ontheflyv18_CS_A100.yaml', 0.7),
-    'ntu_cv': ('config/ntu/resnet_ontheflyv18_CV_A100.yaml', 0.7),
+    'ntu_cs': ('config/ntu/resnet_ontheflyv18_CS.yaml', 0.7),
+    'ntu_cv': ('config/ntu/resnet_ontheflyv18_CV.yaml', 0.7),
 }
 NUCLA_NAMES = ['Pick up with one hand', 'Pick up with two hands', 'Drop trash', 'Walk around', 'Sit down',
                'Stand up', 'Donning', 'Doffing', 'Throw', 'Carry']

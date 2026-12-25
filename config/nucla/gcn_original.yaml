@@ -1,6 +1,8 @@
+work_dir: ./work_dir/nucla/gcn_original
+
 feeder: feeder.feeder_nucla_gcn.Feeder
 train_feeder_args:
-  data_path: joint
+  data_path: ../data/nucla/skeleton
   label_path: train
   debug: False
   random_choose: True
@@ -11,7 +13,7 @@ train_feeder_args:
   repeat: 5
 
 test_feeder_args:
-  data_path: joint
+  data_path: ../data/nucla/skeleton
   label_path: val
   debug: False
 

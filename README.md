@@ -40,7 +40,8 @@ TAM-GCN/
 data/
 ├── nucla/
 │   ├── skeleton/<mẫu>/<mẫu>.json     skeleton 3D
-│   ├── ucla_fivefs/<mẫu>.png         ảnh ST-ROI 480×480
+│   ├── ucla_fivefs_openpose/<mẫu>.png  ảnh ST-ROI 480×480, cắt theo OpenPose
+│   ├── ucla_fivefs/<mẫu>.png         như trên, cắt theo YOLOv8 (tùy chọn)
 │   └── frames5/                      5 frame gốc mỗi mẫu, chỉ cần khi muốn cắt lại
 └── ntu/
     ├── NTU60_CS_CLEAN.npz            skeleton X-Sub
@@ -51,17 +52,26 @@ data/
 ### NW-UCLA
 
 1. Tải [all_sqe.zip](https://www.dropbox.com/s/10pcm4pksjy6mkq/all_sqe.zip?dl=0) (14 MB, nguồn: [CTR-GCN](https://github.com/Uason-Chen/CTR-GCN)).
-2. Chạy:
+2. Tải tọa độ OpenPose [openpose_nucla.zip](https://drive.google.com/file/d/1yE7shOrer0yeKuGpbU3mcyhNMnZxpa-D/view) (90 MB, nguồn: [MMNet](https://github.com/bruceyo/MMNet)).
+3. Chạy:
 
 ```bash
-python tools/data_gen/build_nucla.py --skeleton_zip all_sqe.zip --out ../data/nucla
+python tools/data_gen/build_nucla.py --skeleton_zip all_sqe.zip --openpose_zip openpose_nucla.zip --out ../data/nucla
 ```
 
 Script đọc 16.8 GB ảnh từ [trang gốc](http://users.eecs.northwestern.edu/~jwa368/my_data.html) theo luồng và cắt ngay, không lưu file nén.
 Kết quả chiếm khoảng 2.2 GB. Lần dựng gần nhất mất gần một giờ. Nếu bị ngắt giữa chừng thì phải chạy lại từ đầu.
 
-Chạy đúng sẽ kết thúc bằng `XONG 1484 thiếu 0`. Chi tiết nằm trong `build_log.json`.
-Tọa độ để cắt ảnh lấy từ `result/nucla/nwucla_yolo_2d_skeletons.pkl` có sẵn trong repo.
+Chạy đúng sẽ kết thúc bằng `XONG 1484 thiếu 0`. Chi tiết nằm trong `build_log_openpose.json`.
+
+Ảnh có thể cắt theo hai nguồn tọa độ:
+
+| Nguồn | Tham số | Thư mục ảnh | Ghi chú |
+|---|---|---|---|
+| OpenPose | mặc định | `ucla_fivefs_openpose/` | Như mô tả trong khóa luận. Khoảng 3% ô ảnh bị đen vì OpenPose mất khớp; 2 mẫu không có OpenPose dùng tạm YOLO |
+| YOLOv8 | `--pose yolo` | `ucla_fivefs/` | Dùng `result/nucla/nwucla_yolo_2d_skeletons.pkl` có sẵn. Weight `result/nucla/resnet.pt` hợp với bộ này hơn (77.37% so với khoảng 70%) |
+
+Khi `frames5/` đã đủ, chạy lại script chỉ cắt lại ảnh, không tải lại.
 
 ### NTU RGB+D 60
 
@@ -88,7 +98,18 @@ Dữ liệu NTU chỉ dùng cho nghiên cứu, theo [điều khoản của ROSE 
 
 ## Train và test
 
-Tham số trên dòng lệnh được ưu tiên hơn file config, nên không cần sửa đường dẫn trong YAML.
+Các config dưới đây theo Bảng 5-1 và 5-2 của khóa luận, đường dẫn đã trỏ sẵn vào `../data`. Có thể đổi bằng `--data_path`, `--npz_path` và `--rgb_path`.
+
+| | GCN NW-UCLA | Fusion NW-UCLA | GCN NTU | Fusion NTU |
+|---|---|---|---|---|
+| Epoch | 65 | 80 | 65 | 80 |
+| Batch train / test | 16 / 64 | 32 / 32 | 512 / 1024 | 512 / 1024 |
+| Learning rate | 0.1 | 0.005 | 0.8 | 0.16 |
+| Weight decay | 0.0001 | 0.0001 | 0.0016 | 0.0008 |
+| Lịch giảm lr | step [50], ×0.1 | cosine | step [35, 55], ×0.8 | step [30, 60], ×0.8 |
+| Warm-up | 5 | 5 | 5 | 10 |
+
+Batch 512 của NTU cần GPU khoảng 96 GB. GPU nhỏ hơn thì dùng config `_A100` (batch 128) cho fusion, hoặc `gcn_cv_T4.yaml` (batch 48) cho GCN; các config này có lr và lịch giảm khác khóa luận.
 
 ### 1. GCN (có thể bỏ qua)
 
@@ -103,30 +124,25 @@ Repo đã có sẵn weight:
 Muốn train lại:
 
 ```bash
-# NW-UCLA
-python main.py recognition -c config/nucla/gcn.yaml --data_path ../data/nucla/skeleton --work_dir ./work_dir/nucla/gcn
-
-# NTU60 X-View. X-Sub: thay bằng NTU60_CS_CLEAN.npz và đổi work_dir
-python main.py recognition -c config/ntu/gcn_cv.yaml --data_path ../data/ntu/NTU60_CV_CLEAN.npz --work_dir ./work_dir/ntu/gcn_cv
+python main.py recognition -c config/nucla/gcn.yaml     # NW-UCLA
+python main.py recognition -c config/ntu/gcn_cs.yaml    # NTU60 X-Sub
+python main.py recognition -c config/ntu/gcn_cv.yaml    # NTU60 X-View
 ```
+
+Các config `*_original.yaml` train CTR-GCN gốc với cùng thiết lập để so sánh.
 
 Để dùng weight vừa train cho fusion, sửa `gcn_weights` trong config fusion.
 
 ### 2. Fusion v18
 
 ```bash
-# NW-UCLA
-python main.py recognition_onthefly -c config/nucla/resnet_ontheflyv18.yaml --data_path ../data/nucla/skeleton --rgb_path ../data/nucla/ucla_fivefs/
-
-# NTU60 X-Sub
-python main.py recognition_onthefly -c config/ntu/resnet_ontheflyv18_CS_A100.yaml --npz_path ../data/ntu/NTU60_CS_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
-
-# NTU60 X-View
-python main.py recognition_onthefly -c config/ntu/resnet_ontheflyv18_CV_A100.yaml --npz_path ../data/ntu/NTU60_CV_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip --work_dir ./work_dir/ntu/v18_CV
+python main.py recognition_onthefly -c config/nucla/resnet_ontheflyv18.yaml    # NW-UCLA
+python main.py recognition_onthefly -c config/ntu/resnet_ontheflyv18_CS.yaml   # NTU60 X-Sub
+python main.py recognition_onthefly -c config/ntu/resnet_ontheflyv18_CV.yaml   # NTU60 X-View
 ```
 
-- `--rgb_path` của NW-UCLA **phải có dấu `/` ở cuối**.
-- Config NTU đặt batch 128 cho A100. GPU nhỏ hơn thì giảm cả batch lẫn learning rate theo cùng tỉ lệ, ví dụ `--batch_size 32 --test_batch_size 64 --base_lr 0.005`.
+- Nếu tự đặt `--rgb_path` cho NW-UCLA thì **phải có dấu `/` ở cuối**.
+- Khi giảm batch, giảm learning rate theo cùng tỉ lệ.
 - Weight và log được lưu vào `work_dir`; `best_model.pt` là epoch có điểm cao nhất trên tập test.
 
 ### 3. Test một weight fusion
@@ -134,7 +150,7 @@ python main.py recognition_onthefly -c config/ntu/resnet_ontheflyv18_CV_A100.yam
 Thêm `--phase test --weights` vào đúng lệnh train:
 
 ```bash
-python main.py recognition_onthefly -c config/nucla/resnet_ontheflyv18.yaml --data_path ../data/nucla/skeleton --rgb_path ../data/nucla/ucla_fivefs/ --phase test --weights ./work_dir/nucla/resnet_ontheflyv18/best_model.pt
+python main.py recognition_onthefly -c config/nucla/resnet_ontheflyv18.yaml --phase test --weights ./work_dir/nucla/resnet_ontheflyv18/best_model.pt
 ```
 
 ### 4. Ensemble v18 + GCN
@@ -143,13 +159,13 @@ python main.py recognition_onthefly -c config/nucla/resnet_ontheflyv18.yaml --da
 
 ```bash
 # NW-UCLA
-python ensemble/ensemble_v18.py --dataset nucla --weights ./work_dir/nucla/resnet_ontheflyv18/best_model.pt --data_path ../data/nucla/skeleton --rgb_path ../data/nucla/ucla_fivefs/
+python ensemble/ensemble_v18.py --dataset nucla --weights ./work_dir/nucla/resnet_ontheflyv18/best_model.pt --data_path ../data/nucla/skeleton --rgb_path ../data/nucla/ucla_fivefs_openpose/
 
 # NTU60 X-Sub
-python ensemble/ensemble_v18.py --dataset ntu_cs --weights ./work_dir/resnet_ontheflyv18_CS_A100/best_model.pt --npz_path ../data/ntu/NTU60_CS_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
+python ensemble/ensemble_v18.py --dataset ntu_cs --weights ./work_dir/ntu/resnet_ontheflyv18_CS/best_model.pt --npz_path ../data/ntu/NTU60_CS_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
 
 # NTU60 X-View
-python ensemble/ensemble_v18.py --dataset ntu_cv --weights ./work_dir/ntu/v18_CV/best_model.pt --npz_path ../data/ntu/NTU60_CV_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
+python ensemble/ensemble_v18.py --dataset ntu_cv --weights ./work_dir/ntu/resnet_ontheflyv18_CV/best_model.pt --npz_path ../data/ntu/NTU60_CV_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
 ```
 
 - `alpha` mặc định là 1.0 cho NW-UCLA và 0.7 cho NTU, như trong khóa luận. Đổi bằng `--alpha`.

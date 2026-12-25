@@ -3,9 +3,9 @@ work_dir: ./work_dir/nucla/resnet_ontheflyv18
 # feeder
 feeder: feeder.feeder_nucla_fused_ctr_resnet.Feeder
 train_feeder_args:
-  data_path: C:/Users/nguyn/Downloads/NW-UCLA-ALL/NW-UCLA-ALL
+  data_path: ../data/nucla/skeleton
   label_path: train
-  rgb_path: C:/Users/nguyn/Downloads/ucla_fivefs-20260302T172922Z-1-001/ucla_fivefs/
+  rgb_path: ../data/nucla/ucla_fivefs_openpose/
   random_choose: True
   random_shift: False
   random_move: False
@@ -15,9 +15,9 @@ train_feeder_args:
   temporal_rgb_frames: 5
 
 test_feeder_args:
-  data_path: C:/Users/nguyn/Downloads/NW-UCLA-ALL/NW-UCLA-ALL
+  data_path: ../data/nucla/skeleton
   label_path: val
-  rgb_path: C:/Users/nguyn/Downloads/ucla_fivefs-20260302T172922Z-1-001/ucla_fivefs/
+  rgb_path: ../data/nucla/ucla_fivefs_openpose/
   temporal_rgb_frames: 5
 
 # model — V18: channel attention + confidence gate only (no spatial attention)

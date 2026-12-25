@@ -3,7 +3,7 @@ work_dir: ./work_dir/ntu/gcn_cv
 # feeder
 feeder: feeder.feeder_ntu_gcn.Feeder
 train_feeder_args:
-  data_path: ../drive/MyDrive/Data/NTU_SKELETONS_60_V4/NTU60_CV_CLEAN.npz           # <-- SUA LAI DUONG DAN NPZ
+  data_path: ../data/ntu/NTU60_CV_CLEAN.npz
   split: train
   debug: false
   random_rot: true
@@ -11,7 +11,7 @@ train_feeder_args:
   window_size: 64
 
 test_feeder_args:
-  data_path: ../drive/MyDrive/Data/NTU_SKELETONS_60_V4/NTU60_CV_CLEAN.npz           # <-- SUA LAI DUONG DAN NPZ
+  data_path: ../data/ntu/NTU60_CV_CLEAN.npz
   split: test
   debug: false
   p_interval: [0.95]
@@ -27,16 +27,18 @@ model_args:
   graph_args:
     labeling_mode: spatial
 
-# optim
-weight_decay: 0.0004
-base_lr: 0.1
+# optim — theo Bảng 5-2 của khóa luận
+weight_decay: 0.0016
+base_lr: 0.8
+lr_decay_rate: 0.8
 step: [35, 55]
+warm_up_epoch: 5
 nesterov: true
 
 # training
 device: [0]
-batch_size: 128               # A100 40GB
-test_batch_size: 256
+batch_size: 512               # cần GPU ~96GB; GPU nhỏ hơn dùng gcn_cv_T4.yaml
+test_batch_size: 1024
 num_worker: 8                 # Colab A100
 num_epoch: 65
 eval_interval: 1

@@ -22,7 +22,7 @@ class REC_Processor_OnTheFly(REC_Processor):
         parser.add_argument('--lr_scheduler', type=str, default='step',
                             help='LR scheduler: step or cosine')
         parser.add_argument('--warmup_epochs', type=int, default=0,
-                            help='Number of warmup epochs for cosine scheduler')
+                            help='Number of linear warmup epochs')
         parser.add_argument('--label_smoothing', type=float, default=0.0,
                             help='Label smoothing factor for CrossEntropyLoss')
         parser.add_argument('--exp_type', type=str, default=None,
@@ -106,17 +106,16 @@ class REC_Processor_OnTheFly(REC_Processor):
         lr_scheduler = getattr(self.arg, 'lr_scheduler', 'step')
         warmup_epochs = getattr(self.arg, 'warmup_epochs', 0)
         
-        if lr_scheduler == 'cosine':
-            if epoch < warmup_epochs:
-                # Linear warmup
-                lr = base_lr * (epoch + 1) / warmup_epochs
-            else:
-                # Cosine annealing after warmup
-                progress = (epoch - warmup_epochs) / max(1, self.arg.num_epoch - warmup_epochs)
-                lr = base_lr * 0.5 * (1.0 + math.cos(math.pi * progress))
+        if epoch < warmup_epochs:
+            # Linear warmup
+            lr = base_lr * (epoch + 1) / warmup_epochs
+        elif lr_scheduler == 'cosine':
+            # Cosine annealing after warmup
+            progress = (epoch - warmup_epochs) / max(1, self.arg.num_epoch - warmup_epochs)
+            lr = base_lr * 0.5 * (1.0 + math.cos(math.pi * progress))
         else:
-            # Original step decay
-            lr = base_lr * (0.1 ** np.sum(epoch >= np.array(step)))
+            # Step decay
+            lr = base_lr * (self.arg.lr_decay_rate ** np.sum(epoch >= np.array(step)))
         
         for param_group in self.optimizer.param_groups:
             param_group['lr'] = lr
