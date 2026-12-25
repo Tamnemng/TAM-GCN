@@ -3,3 +3,4 @@ __pycache__/
 work_dir/
 data/
 *.npz
+results/

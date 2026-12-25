@@ -137,6 +137,25 @@ Thêm `--phase test --weights` vào đúng lệnh train:
 python main.py recognition_onthefly -c config/nucla/resnet_ontheflyv18.yaml --data_path ../data/nucla/skeleton --rgb_path ../data/nucla/ucla_fivefs/ --phase test --weights ./work_dir/nucla/resnet_ontheflyv18/best_model.pt
 ```
 
+### 4. Ensemble v18 + GCN
+
+`score = softmax(fusion) + alpha × softmax(GCN)`
+
+```bash
+# NW-UCLA
+python ensemble/ensemble_v18.py --dataset nucla --weights ./work_dir/nucla/resnet_ontheflyv18/best_model.pt --data_path ../data/nucla/skeleton --rgb_path ../data/nucla/ucla_fivefs/
+
+# NTU60 X-Sub
+python ensemble/ensemble_v18.py --dataset ntu_cs --weights ./work_dir/resnet_ontheflyv18_CS_A100/best_model.pt --npz_path ../data/ntu/NTU60_CS_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
+
+# NTU60 X-View
+python ensemble/ensemble_v18.py --dataset ntu_cv --weights ./work_dir/ntu/v18_CV/best_model.pt --npz_path ../data/ntu/NTU60_CV_CLEAN.npz --rgb_path ../data/ntu/ntu_rgbd_fivefs.zip
+```
+
+- `alpha` mặc định là 1.0 cho NW-UCLA và 0.7 cho NTU, như trong khóa luận. Đổi bằng `--alpha`.
+- Kết quả nằm trong `results/ensemble_v18_<dataset>/`: `summary.txt`, `per_class.csv` và `scores.npz`.
+- `--sweep` in kết quả với nhiều `alpha`, nhưng chọn trên chính tập test nên **chỉ để tham khảo, không dùng làm kết quả báo cáo**.
+
 ### Chạy trên Colab
 
 Chép dữ liệu từ Drive vào ổ của Colab trước, vì đọc trực tiếp từ Drive rất chậm. Ví dụ với NTU60 X-Sub (sửa lại đường dẫn Drive của bạn):
@@ -166,6 +185,8 @@ Dùng weight GCN có sẵn (chỉ luồng joint) trên dữ liệu dựng bằng
 | NTU60 X-Sub | 89.51% (14.774/16.506) |
 | NTU60 X-View | 95.08% (18.022/18.955) |
 
+Trên NTU, `ensemble_v18.py` lấy mẫu frame theo feeder fusion nên điểm GCN lệch nhẹ: 89.64% (X-Sub) và 94.89% (X-View).
+
 Repo chưa có weight fusion v17/v18, nên cần train để có kết quả fusion trên bộ dữ liệu này.
 
 ## Cấu trúc repo
@@ -181,12 +202,13 @@ Repo chưa có weight fusion v17/v18, nên cần train để có kết quả fus
 | `tools/data_gen/build_nucla.py` | Dựng NW-UCLA |
 | `tools/data_gen/build_ntu_skeleton.py` | Dựng skeleton NTU60 |
 | `tools/data_gen/gen_ntu_data.py` | Bản cũ cho Colab; `build_ntu_skeleton.py` dùng lại các hàm xử lý trong đây |
-| `tools/`, `ensemble/` | Vẽ attention, thử nhiễu và ensemble cho các bản cũ |
+| `ensemble/ensemble_v18.py` | Ensemble v18 cho cả hai bộ dữ liệu |
+| `tools/`, phần còn lại của `ensemble/` | Vẽ attention, thử nhiễu và ensemble cho các bản cũ |
 | `result/` | Weight có sẵn |
 
 Những phần chưa hỗ trợ v18:
 
-- `ensemble/ensemble_onthefly_ctrgcn.py` chỉ hỗ trợ v0, v2 và v7–v10.
+- `ensemble/ensemble_onthefly_ctrgcn.py` chỉ hỗ trợ v0, v2 và v7–v10. Với v18, dùng `ensemble/ensemble_v18.py`.
 - `tools/evaluate_ntu_v17.py` chỉ dùng cho v17.
 - `tools/gen_ucla_stroi.py` là script cũ, dùng chỉ số khớp COCO nên cắt sai bộ phận với file pose trong repo. Hãy dùng `build_nucla.py`.
 
